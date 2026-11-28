@@ -5,9 +5,10 @@ import { askJSON } from "@/lib/ai";
 import { inventoryText, feedbackText, stylistSystem, PARTS } from "@/lib/prompts";
 import { getWeather, weatherLine } from "@/lib/weather";
 
-export const maxDuration = 120;
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
-export async function POST() {
+async function handle() {
   const [lib, looks, profile, weather] = await Promise.all([getLibrary(), getLooks(), getProfile(), getWeather()]);
   const active = lib.filter((i) => i.status !== "sold");
   const counts = Object.entries(PARTS).map(([k, v]) => `${v}: ${active.filter((i) => i.part === k).length}`).join(", ");
@@ -30,4 +31,13 @@ Find the 5 most valuable gaps — single purchases that would unlock the most ne
   shop.gaps = { ...gaps, at: new Date().toISOString() };
   await saveShop(shop);
   return NextResponse.json(shop.gaps);
+}
+
+export async function POST(req) {
+  try {
+    return await handle(req);
+  } catch (e) {
+    console.error(e);
+    return NextResponse.json({ error: `Couldn't finish that: ${e?.message || e}` }, { status: 500 });
+  }
 }

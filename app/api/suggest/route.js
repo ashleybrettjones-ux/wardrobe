@@ -7,7 +7,7 @@ import { inventoryText, feedbackText, stylistSystem } from "@/lib/prompts";
 
 export const maxDuration = 120;
 
-export async function POST(req) {
+async function handle(req) {
   const { note = "", count = 3, mustInclude = [] } = await req.json().catch(() => ({}));
   const [lib, looks, profile, weather] = await Promise.all([getLibrary(), getLooks(), getProfile(), getWeather()]);
   const usable = lib.filter((i) => i.status === "active");
@@ -43,4 +43,13 @@ Create ${count} distinct outfits for today. Each needs exactly one top and one b
 
   await saveLooks([...looks, ...suggestions].slice(-500));
   return NextResponse.json({ weather, suggestions });
+}
+
+export async function POST(req) {
+  try {
+    return await handle(req);
+  } catch (e) {
+    console.error(e);
+    return NextResponse.json({ error: `Couldn't finish that: ${e?.message || e}` }, { status: 500 });
+  }
 }
