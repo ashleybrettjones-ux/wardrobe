@@ -11,6 +11,8 @@ export default function Wardrobe() {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [looks, setLooks] = useState([]);
+  const [auto, setAuto] = useState(null);
+  const [link, setLink] = useState("");
   const addRef = useRef();
   const photoRef = useRef();
 
@@ -54,6 +56,27 @@ export default function Wardrobe() {
     try { const url = await uploadImage(file, "item"); await update({ photoUrl: url }); } catch (er) { setErr(er.message); }
     e.target.value = "";
   }
+  async function findPhotos() {
+    const todo = items.filter((i) => i.status === "needs_photo");
+    let found = 0;
+    for (let n = 0; n < todo.length; n++) {
+      setAuto(`Checking ${n + 1} of ${todo.length} — ${todo[n].name}`);
+      try {
+        const r = await api(`/api/items/${todo[n].id}/autophoto`, {});
+        if (r.found) { found++; setLib((cur) => cur.map((i) => (i.id === r.item.id ? r.item : i))); }
+      } catch {}
+    }
+    setAuto(`Found ${found} of ${todo.length}. The rest need a quick photo, or paste a product link.`);
+  }
+  async function autoOne(withLink) {
+    setBusy("auto"); setErr("");
+    try {
+      const r = await api(`/api/items/${open.id}/autophoto`, withLink ? { link } : {});
+      if (r.found) { setLib(items.map((i) => (i.id === r.item.id ? r.item : i))); setOpen(r.item); setLink(""); }
+      else setErr(r.reason || "Couldn't find a matching photo — try a product link or snap it.");
+    } catch (er) { setErr(er.message); }
+    setBusy("");
+  }
   async function styleAround() {
     setBusy("style"); setErr("");
     try { const r = await api("/api/suggest", { count: 2, mustInclude: [open.id] }); setLooks(r.suggestions); setOpen(null); }
@@ -74,6 +97,13 @@ export default function Wardrobe() {
       <div className="chips">
         {chips.map(([k, v]) => <button key={k} className={`chip ${f === k ? "on" : ""}`} onClick={() => setF(k)}>{v}</button>)}
       </div>
+      {f === "needs" && (
+        <div className="card">
+          <p className="small">These came from your order emails. I can pull the official product photos from most of the shops' sites.</p>
+          <button onClick={findPhotos} disabled={!!auto && !auto.startsWith("Found")}>Find shop photos</button>
+          {auto && <p className="small muted" style={{ marginTop: 8 }}>{auto}</p>}
+        </div>
+      )}
       {f === "review" && <p className="small muted">These look like things you've sold on Vinted. Tap each to confirm.</p>}
       {lib === null ? <p className="muted">Loading…</p> : (
         <div className="grid">
@@ -97,7 +127,16 @@ export default function Wardrobe() {
               {[open.brand, open.size && `size ${open.size}`, PART_LABEL[open.part], `worn ${open.wornCount || 0}×`].filter(Boolean).join(" · ")}
               {open.lastWorn ? ` · last ${new Date(open.lastWorn).toLocaleDateString("en-GB")}` : ""}
             </p>
-            {open.status === "needs_photo" && <p className="small">No photo yet. Lay it flat or hang it up and snap it — I'll tidy it into a clean cutout.</p>}
+            {open.note && <p className="small muted">{open.note}</p>}
+            {open.status === "needs_photo" && (
+              <>
+                <p className="small">No photo yet. Snap it (I'll tidy it into a clean cutout), find it on the shop's site, or paste a product or image link.</p>
+                <div className="row">
+                  <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Product or image link (optional)" style={{ flex: 1, minWidth: 0 }} />
+                  <button className="ghost" onClick={() => autoOne(!!link.trim())} disabled={!!busy}>{busy === "auto" ? <><span className="spinner" /> Looking…</> : link.trim() ? "Use link" : "Find shop photo"}</button>
+                </div>
+              </>
+            )}
             <div className="row" style={{ marginTop: 12 }}>
               {open.status === "sold" ? (
                 <button className="ghost" onClick={() => update({ status: "active" })}>Back in the wardrobe</button>
