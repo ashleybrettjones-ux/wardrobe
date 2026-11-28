@@ -45,6 +45,14 @@ export default function Wardrobe() {
     catch (er) { setErr(er.message); }
     setBusy(""); e.target.value = "";
   }
+  async function addFromLink() {
+    const l = prompt("Paste a product link (any shop):");
+    if (!l) return;
+    setBusy("add"); setErr("");
+    try { const item = await api("/api/items", { link: l.trim() }); setLib([item, ...items]); setOpen(item); }
+    catch (er) { setErr(er.message); }
+    setBusy("");
+  }
   async function update(body) {
     setBusy(body.photoUrl ? "photo" : "update"); setErr("");
     try { const item = await api(`/api/items/${open.id}`, body, "PATCH"); setLib(items.map((i) => (i.id === item.id ? item : i))); setOpen(body.status === "sold" ? null : item); }
@@ -88,7 +96,10 @@ export default function Wardrobe() {
     <>
       <div className="spread">
         <h1>Wardrobe</h1>
-        <button onClick={() => addRef.current.click()} disabled={busy === "add"}>{busy === "add" ? <><span className="spinner" /> Adding…</> : "+ Add"}</button>
+        <div className="row">
+          <button className="ghost" onClick={addFromLink} disabled={busy === "add"}>+ Link</button>
+          <button onClick={() => addRef.current.click()} disabled={busy === "add"}>{busy === "add" ? <><span className="spinner" /> Adding…</> : "+ Photo"}</button>
+        </div>
         <input ref={addRef} type="file" accept="image/*" hidden onChange={addNew} />
       </div>
       {err && <p className="error">{err}</p>}

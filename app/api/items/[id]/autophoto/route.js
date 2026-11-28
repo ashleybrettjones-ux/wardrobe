@@ -1,7 +1,7 @@
 // Find an official product photo for an item (from the shop's site, or a pasted link).
 import { NextResponse } from "next/server";
 import { getLibrary, saveLibrary, putImage } from "@/lib/store";
-import { findShopifyImage, knownLink, imageFromLink } from "@/lib/stores";
+import { findShopifyImage, knownLinks, imageFromLink } from "@/lib/stores";
 import { askJSON, imageBlock } from "@/lib/ai";
 
 export const maxDuration = 60;
@@ -15,10 +15,11 @@ export async function POST(req, { params }) {
 
   const [base, colour] = item.name.split(" — ");
   let found = null;
-  const useLink = link || knownLink(item.name);
-  if (useLink) {
-    const image = await imageFromLink(useLink, colour);
-    if (image) found = { image, url: useLink };
+  for (const candidate of link ? [link] : knownLinks(item.name)) {
+    const image = await imageFromLink(candidate, colour);
+    if (!image) continue;
+    const ok = await fetch(image, { method: "HEAD", headers: { "user-agent": "Mozilla/5.0" } }).then((r) => r.ok).catch(() => false);
+    if (ok) { found = { image, url: candidate }; break; }
   }
   if (!found) {
     try { found = await findShopifyImage(item.brand, base, colour); } catch {}
@@ -38,7 +39,7 @@ export async function POST(req, { params }) {
       { type: "text", text: `This should be: ${item.brand} ${item.name}. Return {"matches": true/false (is the photo plausibly this item?), "part": "upperbody"|"wholebody_up"|"lowerbody"|"shoes"|"accessories_up", "color": hex, "palette": [hex], "tags": [3-6 tags], "warmth": 1-5}` },
     ], 400);
   } catch {}
-  if (meta.matches === false) return NextResponse.json({ found: false, reason: "Photo didn't look like the item" });
+  if (meta.matches === false && !link) return NextResponse.json({ found: false, reason: "Photo didn't look like the item" });
 
   Object.assign(item, {
     image: url, thumbnail: url, status: "active", imageSource: link ? "link" : "store", productUrl: found.url,
