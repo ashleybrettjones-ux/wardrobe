@@ -1,0 +1,14 @@
+{
+  "name": "wardrobe",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": { "dev": "next dev", "build": "next build", "start": "next start" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "latest",
+    "@vercel/blob": "latest",
+    "next": "15",
+    "openai": "latest",
+    "react": "19",
+    "react-dom": "19"
+  }
+}

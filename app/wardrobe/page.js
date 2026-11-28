@@ -1,0 +1,119 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { api, uploadImage, PART_LABEL } from "@/lib/client";
+import LookCard from "@/components/LookCard";
+
+export default function Wardrobe() {
+  const [lib, setLib] = useState(null);
+  const [f, setF] = useState("all");
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [looks, setLooks] = useState([]);
+  const addRef = useRef();
+  const photoRef = useRef();
+
+  const load = () => api("/api/library").then(setLib).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+
+  const items = lib || [];
+  const byId = Object.fromEntries(items.map((i) => [i.id, i]));
+  const active = items.filter((i) => i.status !== "sold");
+  const needs = active.filter((i) => i.status === "needs_photo");
+  const review = active.filter((i) => i.reviewSold);
+  const chips = [["all", `All ${active.length}`], ...Object.entries(PART_LABEL).map(([k, v]) => [k, `${v} ${active.filter((i) => i.part === k).length}`])];
+  if (needs.length) chips.push(["needs", `Need photos ${needs.length}`]);
+  if (review.length) chips.push(["review", `Sold? ${review.length}`]);
+  chips.push(["sold", "Sold"]);
+
+  const shown = items.filter((i) => {
+    if (f === "sold") return i.status === "sold";
+    if (i.status === "sold") return false;
+    if (f === "needs") return i.status === "needs_photo";
+    if (f === "review") return i.reviewSold;
+    if (f !== "all" && i.part !== f) return false;
+    return !q || `${i.name} ${i.brand || ""} ${(i.tags || []).join(" ")}`.toLowerCase().includes(q.toLowerCase());
+  });
+
+  async function addNew(e) {
+    const file = e.target.files?.[0]; if (!file) return;
+    setBusy("add"); setErr("");
+    try { const url = await uploadImage(file, "new"); const item = await api("/api/items", { photoUrl: url }); setLib([item, ...items]); setOpen(item); }
+    catch (er) { setErr(er.message); }
+    setBusy(""); e.target.value = "";
+  }
+  async function update(body) {
+    setBusy(body.photoUrl ? "photo" : "update"); setErr("");
+    try { const item = await api(`/api/items/${open.id}`, body, "PATCH"); setLib(items.map((i) => (i.id === item.id ? item : i))); setOpen(body.status === "sold" ? null : item); }
+    catch (er) { setErr(er.message); }
+    setBusy("");
+  }
+  async function addPhoto(e) {
+    const file = e.target.files?.[0]; if (!file) return;
+    try { const url = await uploadImage(file, "item"); await update({ photoUrl: url }); } catch (er) { setErr(er.message); }
+    e.target.value = "";
+  }
+  async function styleAround() {
+    setBusy("style"); setErr("");
+    try { const r = await api("/api/suggest", { count: 2, mustInclude: [open.id] }); setLooks(r.suggestions); setOpen(null); }
+    catch (er) { setErr(er.message); }
+    setBusy("");
+  }
+
+  return (
+    <>
+      <div className="spread">
+        <h1>Wardrobe</h1>
+        <button onClick={() => addRef.current.click()} disabled={busy === "add"}>{busy === "add" ? <><span className="spinner" /> Adding…</> : "+ Add"}</button>
+        <input ref={addRef} type="file" accept="image/*" hidden onChange={addNew} />
+      </div>
+      {err && <p className="error">{err}</p>}
+      {looks.map((l) => <LookCard key={l.id} look={l} items={byId} />)}
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search — e.g. navy, Represent, knit" style={{ marginTop: 10 }} />
+      <div className="chips">
+        {chips.map(([k, v]) => <button key={k} className={`chip ${f === k ? "on" : ""}`} onClick={() => setF(k)}>{v}</button>)}
+      </div>
+      {f === "review" && <p className="small muted">These look like things you've sold on Vinted. Tap each to confirm.</p>}
+      {lib === null ? <p className="muted">Loading…</p> : (
+        <div className="grid">
+          {shown.map((i) => i.image ? (
+            <button key={i.id} className="tile" onClick={() => setOpen(i)}>
+              <img src={i.image} alt={i.name} loading="lazy" />
+              {i.wornCount ? <span className="tag">{i.wornCount}×</span> : null}
+            </button>
+          ) : (
+            <button key={i.id} className="tile missing" onClick={() => setOpen(i)}>{i.brand ? `${i.brand} — ` : ""}{i.name}</button>
+          ))}
+        </div>
+      )}
+
+      {open && (
+        <div className="sheet" onClick={() => setOpen(null)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            {open.image && <img src={open.image} alt="" style={{ width: "100%", maxHeight: 320, objectFit: "contain", background: "#fff", borderRadius: 14 }} />}
+            <h2 style={{ marginTop: 12 }}>{open.name}</h2>
+            <p className="muted small">
+              {[open.brand, open.size && `size ${open.size}`, PART_LABEL[open.part], `worn ${open.wornCount || 0}×`].filter(Boolean).join(" · ")}
+              {open.lastWorn ? ` · last ${new Date(open.lastWorn).toLocaleDateString("en-GB")}` : ""}
+            </p>
+            {open.status === "needs_photo" && <p className="small">No photo yet. Lay it flat or hang it up and snap it — I'll tidy it into a clean cutout.</p>}
+            <div className="row" style={{ marginTop: 12 }}>
+              {open.status === "sold" ? (
+                <button className="ghost" onClick={() => update({ status: "active" })}>Back in the wardrobe</button>
+              ) : (
+                <>
+                  <button onClick={() => photoRef.current.click()} disabled={!!busy}>{busy === "photo" ? <><span className="spinner" /> Processing…</> : open.status === "needs_photo" ? "Add photo" : "Replace photo"}</button>
+                  {open.status === "active" && <button className="ghost" onClick={styleAround} disabled={!!busy}>{busy === "style" ? <><span className="spinner" /> Styling…</> : "Style around this"}</button>}
+                  {open.reviewSold && <button className="ghost" onClick={() => update({ reviewSold: false })} disabled={!!busy}>Still have it</button>}
+                  <button className="bad" onClick={() => update({ status: "sold", reviewSold: false })} disabled={!!busy}>Sold / gone</button>
+                </>
+              )}
+              <input ref={photoRef} type="file" accept="image/*" hidden onChange={addPhoto} />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
