@@ -76,14 +76,16 @@ export default function Wardrobe() {
   async function findPhotos() {
     const todo = items.filter((i) => i.status === "needs_photo");
     let found = 0;
+    const missed = [];
     for (let n = 0; n < todo.length; n++) {
       setAuto(`Checking ${n + 1} of ${todo.length} — ${todo[n].name}`);
       try {
         const r = await api(`/api/items/${todo[n].id}/autophoto`, {});
         if (r.found) { found++; setLib((cur) => cur.map((i) => (i.id === r.item.id ? r.item : i))); }
-      } catch {}
+        else missed.push(`${todo[n].name}: ${r.reason || "no photo"}`);
+      } catch (e) { missed.push(`${todo[n].name}: ${e.message}`); }
     }
-    setAuto(`Found ${found} of ${todo.length}. The rest need a quick photo, or paste a product link.`);
+    setAuto(`Found ${found} of ${todo.length}.${missed.length ? " Still missing — " + missed.join("; ") : ""}`);
   }
   async function autoOne(withLink) {
     setBusy("auto"); setErr("");

@@ -1,12 +1,40 @@
 // Find an official product photo for an item (from the shop's site, or a pasted link).
 import { NextResponse } from "next/server";
 import { getLibrary, saveLibrary, putImage } from "@/lib/store";
-import { findShopifyImage, knownLinks, knownRecolour, imageFromLink } from "@/lib/stores";
+import { findShopifyImage, knownLinks, knownRecolour, imageFromLink, get } from "@/lib/stores";
 import { askJSON, imageBlock, composeImage } from "@/lib/ai";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
+export const dynamic = "force-dynamic";
 
-export async function POST(req, { params }) {
+const UA = { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15" };
+
+// GET = dry run: show every source tried and what happened, without changing anything.
+export async function GET(req, { params }) {
+  const { id } = await params;
+  const item = (await getLibrary()).find((i) => i.id === id);
+  if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const [base, colour] = item.name.split(" — ");
+  const log = [];
+  for (const c of [...(item.productLinks || []), ...knownLinks(item.name)]) {
+    const image = await imageFromLink(c, colour).catch((e) => `error: ${e.message}`);
+    let status = null;
+    if (image && !String(image).startsWith("error")) {
+      const r = await get(image, { headers: { ...UA, referer: c } }).catch((e) => ({ status: e.name }));
+      status = `${r.status} ${r.headers?.get?.("content-type") || ""}`;
+    }
+    log.push({ link: c, image, status });
+  }
+  const shop = await findShopifyImage(item.brand, base, colour).catch((e) => ({ error: e.message }));
+  return NextResponse.json({ name: `${item.brand} ${item.name}`, status: item.status, log, shop });
+}
+
+export async function POST(req, ctx) {
+  try { return await handle(req, ctx); }
+  catch (e) { console.error(e); return NextResponse.json({ found: false, reason: `Error: ${e?.message || e}` }); }
+}
+
+async function handle(req, { params }) {
   const { id } = await params;
   const { link } = await req.json().catch(() => ({}));
   const lib = await getLibrary();
@@ -24,13 +52,13 @@ export async function POST(req, { params }) {
   if (!link) {
     try { const f = await findShopifyImage(item.brand, base, colour); if (f?.image) candidates.push(f); } catch {}
   }
-  if (!candidates.length) return NextResponse.json({ found: false, reason: "No source had a photo" });
+  if (!candidates.length) return NextResponse.json({ found: false, reason: (item.productLinks?.length || knownLinks(item.name).length) ? "The saved links didn't give a photo" : "No shop link for this one yet" });
 
   // Try each: download, store, ask Claude if it's the right item. First match wins;
   // if none match, keep the first downloadable one and flag it for a quick check.
   let chosen = null, fallback = null;
   for (const cand of candidates) {
-    const res = await fetch(cand.image, { headers: { "user-agent": "Mozilla/5.0", referer: cand.url || "" } }).catch(() => null);
+    const res = await get(cand.image, { headers: { ...UA, referer: cand.url || "" }, timeout: 20000 }).catch(() => null);
     if (!res?.ok) continue;
     const type = res.headers.get("content-type") || "image/jpeg";
     if (!type.startsWith("image/")) continue;
@@ -48,7 +76,7 @@ export async function POST(req, { params }) {
       meta = await askJSON("You catalogue menswear.", [
         imageBlock(url),
         { type: "text", text: `This should be: ${item.brand} ${item.name}. Return {"matches": true/false (is the photo plausibly this item, allowing for a different angle or styling?), "part": "upperbody"|"wholebody_up"|"lowerbody"|"shoes"|"accessories_up", "color": hex, "palette": [hex], "tags": [3-6 tags], "warmth": 1-5}` },
-      ], 400);
+      ], 600);
     } catch {}
     const pick = { url, meta, source: cand.url };
     if (link || meta.matches !== false) { chosen = pick; break; }
