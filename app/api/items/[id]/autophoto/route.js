@@ -1,8 +1,8 @@
 // Find an official product photo for an item (from the shop's site, or a pasted link).
 import { NextResponse } from "next/server";
 import { getLibrary, saveLibrary, putImage } from "@/lib/store";
-import { findShopifyImage, knownLinks, imageFromLink } from "@/lib/stores";
-import { askJSON, imageBlock } from "@/lib/ai";
+import { findShopifyImage, knownLinks, knownRecolour, imageFromLink } from "@/lib/stores";
+import { askJSON, imageBlock, composeImage } from "@/lib/ai";
 
 export const maxDuration = 60;
 
@@ -18,7 +18,7 @@ export async function POST(req, { params }) {
   for (const candidate of link ? [link] : knownLinks(item.name)) {
     const image = await imageFromLink(candidate, colour);
     if (!image) continue;
-    const ok = await fetch(image, { method: "HEAD", headers: { "user-agent": "Mozilla/5.0" } }).then((r) => r.ok).catch(() => false);
+    const ok = await fetch(image, { headers: { "user-agent": "Mozilla/5.0", range: "bytes=0-1024" } }).then((r) => r.ok).catch(() => false);
     if (ok) { found = { image, url: candidate }; break; }
   }
   if (!found) {
@@ -29,7 +29,15 @@ export async function POST(req, { params }) {
   const res = await fetch(found.image, { headers: { "user-agent": "Mozilla/5.0", referer: found.url || "" } });
   if (!res.ok) return NextResponse.json({ found: false });
   const type = res.headers.get("content-type") || "image/jpeg";
-  const url = await putImage(`${id}-product`, Buffer.from(await res.arrayBuffer()), type);
+  let url = await putImage(`${id}-product`, Buffer.from(await res.arrayBuffer()), type);
+  const recolour = !link && knownRecolour(item.name);
+  if (recolour) {
+    const png = await composeImage({
+      prompt: `The exact same garment in this product photo, recoloured to ${recolour}. Keep the cut, fabric texture, distressing, buttons, stitching and framing identical; plain white background.`,
+      imageUrls: [url], size: "1024x1024", quality: "medium",
+    });
+    url = await putImage(`${id}-recoloured.png`, png, "image/png");
+  }
 
   // Let Claude tag it (part, colours, warmth) now that there's a picture.
   let meta = {};
