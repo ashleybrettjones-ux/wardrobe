@@ -1,7 +1,7 @@
 // Applies the second inbox sweep: adds missed orders, removes items that were returned.
 import { NextResponse } from "next/server";
 import { getLibrary, saveLibrary } from "@/lib/store";
-import { MISSED, returnRule } from "@/lib/additions";
+import { MISSED, NOT_MINE, returnRule } from "@/lib/additions";
 
 export const dynamic = "force-dynamic";
 
@@ -9,17 +9,19 @@ function plan(lib) {
   const ids = new Set(lib.map((i) => i.id));
   const add = MISSED.filter((m) => !ids.has(m.id));
   const ret = lib.filter((i) => i.status !== "sold" && returnRule(i));
-  return { add, ret };
+  const drop = lib.filter((i) => NOT_MINE.includes(i.id));
+  return { add, ret, drop };
 }
 
 export async function GET() {
-  const { add, ret } = plan(await getLibrary());
-  return NextResponse.json({ add: add.map((a) => `${a.brand} ${a.name}`), returned: ret.map((r) => r.name) });
+  const { add, ret, drop } = plan(await getLibrary());
+  return NextResponse.json({ add: add.map((a) => `${a.brand} ${a.name}`), returned: [...ret, ...drop].map((r) => r.name) });
 }
 
 export async function POST() {
-  const lib = await getLibrary();
-  const { add, ret } = plan(lib);
+  let lib = await getLibrary();
+  const { add, ret, drop } = plan(lib);
+  lib = lib.filter((i) => !NOT_MINE.includes(i.id));
   for (const r of ret) {
     r.status = "sold";
     r.soldAt = new Date().toISOString();
@@ -32,5 +34,5 @@ export async function POST() {
     });
   }
   await saveLibrary(lib);
-  return NextResponse.json({ added: add.length, returned: ret.length });
+  return NextResponse.json({ added: add.length, returned: ret.length + drop.length });
 }
