@@ -1,14 +1,14 @@
 // Applies the second inbox sweep: adds missed orders, removes items that were returned.
 import { NextResponse } from "next/server";
 import { getLibrary, saveLibrary } from "@/lib/store";
-import { MISSED, RETURNED } from "@/lib/additions";
+import { MISSED, returnRule } from "@/lib/additions";
 
 export const dynamic = "force-dynamic";
 
 function plan(lib) {
   const ids = new Set(lib.map((i) => i.id));
   const add = MISSED.filter((m) => !ids.has(m.id));
-  const ret = lib.filter((i) => i.status !== "sold" && RETURNED.some((r) => i.name.toLowerCase().includes(r.match)));
+  const ret = lib.filter((i) => i.status !== "sold" && returnRule(i));
   return { add, ret };
 }
 
@@ -23,7 +23,7 @@ export async function POST() {
   for (const r of ret) {
     r.status = "sold";
     r.soldAt = new Date().toISOString();
-    r.note = RETURNED.find((x) => r.name.toLowerCase().includes(x.match))?.why || "Returned";
+    r.note = returnRule(r)?.why || "Returned";
   }
   for (const m of add) {
     lib.push({
