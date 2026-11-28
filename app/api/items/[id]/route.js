@@ -19,7 +19,7 @@ export async function PATCH(req, { params }) {
     try { image = await cutout(body.photoUrl, item.name); } catch (e) { console.error(e); }
     item = { ...item, part: meta.part, color: meta.color, palette: meta.palette, tags: meta.tags, warmth: meta.warmth, image, thumbnail: image, sourcePhoto: body.photoUrl, status: "active" };
   }
-  for (const k of ["status", "name", "brand", "part", "size", "reviewSold"]) if (k in body) item[k] = body[k];
+  for (const k of ["status", "name", "brand", "part", "size", "reviewSold", "photoCheck"]) if (k in body) item[k] = body[k];
   if (body.status === "sold") item.soldAt = new Date().toISOString();
 
   lib[i] = item;

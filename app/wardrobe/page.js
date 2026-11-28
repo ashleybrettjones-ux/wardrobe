@@ -121,7 +121,7 @@ export default function Wardrobe() {
           {shown.map((i) => i.image ? (
             <button key={i.id} className="tile" onClick={() => setOpen(i)}>
               <img src={i.image} alt={i.name} loading="lazy" />
-              {i.wornCount ? <span className="tag">{i.wornCount}×</span> : null}
+              {i.photoCheck ? <span className="tag" style={{ background: "var(--accent)" }}>check photo</span> : i.wornCount ? <span className="tag">{i.wornCount}×</span> : null}
             </button>
           ) : (
             <button key={i.id} className="tile missing" onClick={() => setOpen(i)}>{i.brand ? `${i.brand} — ` : ""}{i.name}</button>
@@ -139,6 +139,12 @@ export default function Wardrobe() {
               {open.lastWorn ? ` · last ${new Date(open.lastWorn).toLocaleDateString("en-GB")}` : ""}
             </p>
             {open.note && <p className="small muted">{open.note}</p>}
+            {open.photoCheck && (
+              <div className="row" style={{ marginBottom: 8 }}>
+                <span className="small">Not 100% sure this is the right photo.</span>
+                <button className="ghost" onClick={() => update({ photoCheck: null })} disabled={!!busy}>Looks right</button>
+              </div>
+            )}
             {open.status === "needs_photo" && (
               <>
                 <p className="small">No photo yet. Snap it (I'll tidy it into a clean cutout), find it on the shop's site, or paste a product or image link.</p>
