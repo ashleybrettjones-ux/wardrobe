@@ -17,7 +17,7 @@ export async function POST(req, { params }) {
 
   // Gather candidate images: pasted link, pinned links, then the shop's own search.
   const candidates = [];
-  for (const c of link ? [link] : knownLinks(item.name)) {
+  for (const c of link ? [link] : [...(item.productLinks || []), ...knownLinks(item.name)]) {
     const image = await imageFromLink(c, colour).catch(() => null);
     if (image) candidates.push({ image, url: c });
   }

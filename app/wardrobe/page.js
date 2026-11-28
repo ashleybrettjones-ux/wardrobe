@@ -18,6 +18,15 @@ export default function Wardrobe() {
 
   const load = () => api("/api/library").then(setLib).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
+  const [sync, setSync] = useState(null);
+  useEffect(() => { api("/api/sync-orders").then(setSync).catch(() => {}); }, []);
+  async function applySync() {
+    setSync({ ...sync, busy: true });
+    const r = await api("/api/sync-orders", {}).catch((e) => ({ error: e.message }));
+    setSync(r.error ? { ...sync, busy: false, error: r.error } : null);
+    await load();
+    if (!r.error) setF("needs");
+  }
 
   const items = lib || [];
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
@@ -103,6 +112,14 @@ export default function Wardrobe() {
         <input ref={addRef} type="file" accept="image/*" hidden onChange={addNew} />
       </div>
       {err && <p className="error">{err}</p>}
+      {sync && (sync.add?.length > 0 || sync.returned?.length > 0) && (
+        <div className="card">
+          <p><b>Missed orders found in your inbox</b></p>
+          <p className="small">{sync.add.length} to add{sync.returned.length ? `, and ${sync.returned.length} you returned to take out (${sync.returned.join(", ")})` : ""}.</p>
+          <button onClick={applySync} disabled={sync.busy}>{sync.busy ? <><span className="spinner" /> Updating…</> : "Update my wardrobe"}</button>
+          {sync.error && <p className="error">{sync.error}</p>}
+        </div>
+      )}
       {looks.map((l) => <LookCard key={l.id} look={l} items={byId} />)}
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search — e.g. navy, Represent, knit" style={{ marginTop: 10 }} />
       <div className="chips">
