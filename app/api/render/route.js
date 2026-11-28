@@ -24,7 +24,7 @@ export async function POST(req) {
   const imageUrls = [...refs, ...garments.map((g) => g.url)];
   const prompt = `Photorealistic full-length photo of the man shown in the first ${refs.length} reference image(s). Keep his exact face, beard, hair, skin tone, height and body shape — do not slim, idealise or change him. He is wearing ONLY these garments, shown in the following reference images in order: ${garments
     .map((g, n) => `(${n + 1}) ${g.label}`)
-    .join("; ")}. Reproduce each garment faithfully: same colour, fabric, fit, graphics, logos and proportions. ${look?.styling || styling || ""} Natural relaxed standing pose, full body head to toe including shoes, plain light-grey studio backdrop, soft natural light, editorial menswear lookbook style. No text, no phone, no extra accessories.`;
+    .join("; ")}. Reproduce each garment faithfully: same colour, fabric, fit, graphics, logos and proportions. ${look?.styling || styling || ""} Hood down (any hood rests on the shoulders), head up, facing the camera with a relaxed, natural expression — do not copy the pose, head angle or expression from the reference photos. Natural relaxed standing pose, full body head to toe including shoes, plain light-grey studio backdrop, soft natural light, editorial menswear lookbook style. No text, no phone, no extra accessories.`;
 
   const png = await composeImage({ prompt, imageUrls, size: "1024x1536" });
   const url = await putImage(`look-${Date.now()}.png`, png, "image/png");
