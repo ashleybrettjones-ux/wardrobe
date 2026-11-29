@@ -28,6 +28,28 @@ export default function Wardrobe() {
     if (!r.error) setF("needs");
   }
 
+  // Check my emails for new orders
+  const [mail, setMail] = useState(null);
+  const [pick, setPick] = useState({});
+  useEffect(() => { api("/api/mail-import").then((m) => { setMail(m); if (m.pending) tickAll(m.pending); }).catch(() => {}); }, []);
+  function tickAll(p) { setPick(Object.fromEntries([...p.add.map((a) => [a.key, true]), ...p.returns.map((r) => [r.id, true])])); }
+  async function scanMail() {
+    setMail({ ...mail, busy: "scan", error: "" });
+    try { const p = await api("/api/mail-import", { action: "scan" }); tickAll(p); setMail({ ...mail, busy: "", lastRun: p.scannedAt, pending: p.add.length || p.returns.length ? p : null, empty: !(p.add.length || p.returns.length), checked: p.emails }); }
+    catch (e) { setMail({ ...mail, busy: "", error: e.message }); }
+  }
+  async function applyMail() {
+    const p = mail.pending;
+    setMail({ ...mail, busy: "apply" });
+    try {
+      const r = await api("/api/mail-import", { action: "apply", add: p.add.filter((a) => pick[a.key]).map((a) => a.key), returns: p.returns.filter((x) => pick[x.id]).map((x) => x.id) });
+      setMail({ ...mail, busy: "", pending: null, done: `Added ${r.added.length}${r.removed ? `, took out ${r.removed} returned` : ""}.` });
+      const fresh = await api("/api/library"); setLib(fresh);
+      const todo = fresh.filter((i) => r.added.includes(i.id));
+      if (todo.length) { setF("needs"); findPhotos(todo); }
+    } catch (e) { setMail({ ...mail, busy: "", error: e.message }); }
+  }
+
   const items = lib || [];
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
   const active = items.filter((i) => i.status !== "sold");
@@ -73,8 +95,8 @@ export default function Wardrobe() {
     try { const url = await uploadImage(file, "item"); await update({ photoUrl: url }); } catch (er) { setErr(er.message); }
     e.target.value = "";
   }
-  async function findPhotos() {
-    const todo = items.filter((i) => i.status === "needs_photo");
+  async function findPhotos(only) {
+    const todo = only || items.filter((i) => i.status === "needs_photo");
     let found = 0;
     const missed = [];
     for (let n = 0; n < todo.length; n++) {
@@ -114,6 +136,40 @@ export default function Wardrobe() {
         <input ref={addRef} type="file" accept="image/*" hidden onChange={addNew} />
       </div>
       {err && <p className="error">{err}</p>}
+      {mail && (
+        <div className="card">
+          {!mail.pending ? (
+            <div className="spread">
+              <div>
+                <p><b>New orders</b></p>
+                <p className="small muted">{mail.done || (mail.empty ? `Nothing new${mail.checked ? ` in ${mail.checked} emails` : ""}.` : mail.lastRun ? `Last checked ${new Date(mail.lastRun).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "Pull clothes you've ordered straight from your emails.")}</p>
+              </div>
+              <button onClick={scanMail} disabled={!!mail.busy || !mail.ready}>{mail.busy === "scan" ? <><span className="spinner" /> Reading emails…</> : "Check emails"}</button>
+            </div>
+          ) : (
+            <>
+              <p><b>Found in your emails</b></p>
+              {mail.pending.add.map((a) => (
+                <label key={a.key} className="row small" style={{ alignItems: "flex-start", gap: 8, margin: "6px 0" }}>
+                  <input type="checkbox" checked={!!pick[a.key]} onChange={(e) => setPick({ ...pick, [a.key]: e.target.checked })} style={{ width: "auto", marginTop: 3 }} />
+                  <span>{a.brand} {a.name}{a.colour ? ` — ${a.colour}` : ""}{a.size ? `, ${a.size}` : ""}<span className="muted"> · {a.shop || a.brand}, {new Date(a.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span></span>
+                </label>
+              ))}
+              {mail.pending.returns.length > 0 && <p className="small" style={{ marginTop: 10 }}><b>Sent back — take out of the wardrobe</b></p>}
+              {mail.pending.returns.map((r) => (
+                <label key={r.id} className="row small" style={{ alignItems: "flex-start", gap: 8, margin: "6px 0" }}>
+                  <input type="checkbox" checked={!!pick[r.id]} onChange={(e) => setPick({ ...pick, [r.id]: e.target.checked })} style={{ width: "auto", marginTop: 3 }} />
+                  <span>{r.name}<span className="muted"> · {r.why}</span></span>
+                </label>
+              ))}
+              <p className="small muted">Untick anything that isn't yours.</p>
+              <button onClick={applyMail} disabled={!!mail.busy}>{mail.busy === "apply" ? <><span className="spinner" /> Updating…</> : "Update my wardrobe"}</button>
+            </>
+          )}
+          {!mail.ready && <p className="small muted" style={{ marginTop: 6 }}>Needs Gmail connecting first (an app password in Vercel).</p>}
+          {mail.error && <p className="error">{mail.error}</p>}
+        </div>
+      )}
       {sync && (sync.add?.length > 0 || sync.returned?.length > 0) && (
         <div className="card">
           <p><b>Missed orders found in your inbox</b></p>
