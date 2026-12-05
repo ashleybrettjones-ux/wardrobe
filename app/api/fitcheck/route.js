@@ -67,11 +67,54 @@ Return {
   return NextResponse.json(entry);
 }
 
-// Save a check's lesson as a standing rule for the stylist, or delete a check.
-async function act({ id, action }) {
+// Back-and-forth about a check: Ash asks a follow-up, the stylist answers with the photo,
+// its own review and the conversation so far in view.
+async function reply(c, checks, message) {
+  const msg = String(message || "").trim();
+  if (!msg) return NextResponse.json({ error: "Type a message first" }, { status: 400 });
+  const [lib, profile] = await Promise.all([getLibrary(), getProfile()]);
+  const owned = lib.filter((i) => i.status !== "sold");
+  const review = { verdict: c.verdict, score: c.score, worked: c.worked, better: c.better, alternative: c.alternative, weatherNote: c.weatherNote, lesson: c.lesson, wearing: c.wearing };
+  const thread = (c.chat || []).map((m) => `${m.role === "me" ? "Ash" : "You"}: ${m.text}`).join("\n") || "(no messages yet)";
+
+  const out = await askJSON(stylistSystem(profile), [
+    imageBlock(c.photo),
+    {
+      type: "text",
+      text: `This is the photo of what Ash wore on ${c.date}. Weather: ${weatherLine(c.weather)}.
+${c.note ? `His note when he uploaded it: ${c.note}` : ""}
+
+Your review of it:
+${JSON.stringify(review)}
+
+ASH'S WARDROBE (id | type | name | brand | ...):
+${inventoryText(owned)}
+
+Conversation about this outfit so far:
+${thread}
+
+Ash: ${msg}
+
+Answer him directly, like a good stylist friend texting back: conversational, specific, honest, no flattery, usually 2-5 sentences. If he pushes back, take it seriously: agree when he has a point, hold your view (and say why) when you don't. If he tells you a piece is different from what you thought, go with what he says. Any piece you suggest must be one he owns, unless he asks about buying something.
+
+Return { "reply": your message, "itemIds": [ids from his wardrobe you mention or suggest, can be empty], "lesson": a reworded rule for next time only if this conversation changed it, else null }`,
+    },
+  ], 1500);
+
+  const ids = new Set(owned.map((i) => i.id));
+  const now = new Date().toISOString();
+  c.chat = [...(c.chat || []), { role: "me", text: msg, at: now }, { role: "stylist", text: out.reply || "", itemIds: (out.itemIds || []).filter((id) => ids.has(id)), at: now }];
+  if (out.lesson && out.lesson !== c.lesson) { c.lesson = out.lesson; c.remembered = false; }
+  await saveFitChecks(checks);
+  return NextResponse.json(c);
+}
+
+// Save a check's lesson as a standing rule for the stylist, reply about it, or delete it.
+async function act({ id, action, message }) {
   const checks = await getFitChecks();
   const c = checks.find((x) => x.id === id);
   if (!c) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (action === "reply") return reply(c, checks, message);
   if (action === "remember" && c.lesson) {
     const profile = await getProfile();
     profile.learned = [...new Set([...(profile.learned || []), c.lesson])];

@@ -18,8 +18,49 @@ function Pieces({ ids, items }) {
   );
 }
 
-function CheckCard({ c, items, onChange }) {
-  const [open, setOpen] = useState(false);
+function Chat({ c, items, onUpdate }) {
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const end = useRef(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [c.chat?.length, busy]);
+  async function send() {
+    const text = msg.trim();
+    if (!text) return;
+    setBusy(true); setErr("");
+    onUpdate({ ...c, chat: [...(c.chat || []), { role: "me", text }] });
+    setMsg("");
+    try { onUpdate(await api("/api/fitcheck", { id: c.id, action: "reply", message: text })); }
+    catch (e) { setErr(e.message); setMsg(text); onUpdate(c); }
+    setBusy(false);
+  }
+  return (
+    <div style={{ marginTop: 14 }}>
+      <h4>Talk it through</h4>
+      {(c.chat || []).map((m, n) => (
+        <div key={n} style={{ display: "flex", justifyContent: m.role === "me" ? "flex-end" : "flex-start", margin: "6px 0" }}>
+          <div style={{ maxWidth: "85%", padding: "8px 12px", borderRadius: 14, background: m.role === "me" ? "var(--accent)" : "var(--card, rgba(127,127,127,.12))", color: m.role === "me" ? "#fff" : "inherit", border: m.role === "me" ? "none" : "1px solid rgba(127,127,127,.2)" }}>
+            <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{m.text}</p>
+            {m.itemIds?.length > 0 && <Pieces ids={m.itemIds} items={items} />}
+          </div>
+        </div>
+      ))}
+      {busy && <p className="small muted"><span className="spinner" /> Thinking…</p>}
+      <div ref={end} />
+      <div className="row" style={{ marginTop: 6, flexWrap: "nowrap" }}>
+        <input type="text" value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+          placeholder={c.chat?.length ? "Reply…" : "e.g. Would the brown fleece have worked better?"} style={{ flex: 1, minWidth: 0 }} disabled={busy} />
+        <button onClick={send} disabled={busy || !msg.trim()}>Send</button>
+      </div>
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
+
+function CheckCard({ c: initial, items, onChange, startOpen }) {
+  const [c, setC] = useState(initial);
+  useEffect(() => setC(initial), [initial]);
+  const [open, setOpen] = useState(!!startOpen);
   const [busy, setBusy] = useState("");
   const [remembered, setRemembered] = useState(c.remembered);
   async function act(action) {
@@ -42,7 +83,7 @@ function CheckCard({ c, items, onChange }) {
         </div>
       </div>
       {!open ? (
-        <button className="ghost" style={{ marginTop: 10 }} onClick={() => setOpen(true)}>Read the notes</button>
+        <button className="ghost" style={{ marginTop: 10 }} onClick={() => setOpen(true)}>{c.chat?.length ? `Read the notes · ${c.chat.filter((m) => m.role === "me").length} replies` : "Read the notes and reply"}</button>
       ) : (
         <>
           {c.worked?.length > 0 && (<><h4>What worked</h4><ul>{c.worked.map((w, n) => <li key={n}>{w}</li>)}</ul></>)}
@@ -78,6 +119,7 @@ function CheckCard({ c, items, onChange }) {
               Spotted: {c.wearing.map((w) => (w.id && items[w.id] ? items[w.id].name : `${w.what} (not in your wardrobe)`)).join(" · ")}
             </p>
           )}
+          <Chat c={c} items={items} onUpdate={setC} />
           <div className="row" style={{ marginTop: 8 }}>
             <button className="ghost" onClick={() => setOpen(false)}>Hide</button>
             <button className="bad" onClick={() => act("delete")} disabled={!!busy}>Delete</button>
@@ -97,6 +139,7 @@ export default function FitCheck({ items }) {
   const [countWorn, setCountWorn] = useState(true);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const [fresh, setFresh] = useState("");
   const input = useRef(null);
   const load = () => api("/api/fitcheck").then(setChecks).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -114,6 +157,7 @@ export default function FitCheck({ items }) {
       setBusy("Looking at your outfit… (up to a minute)");
       const c = await api("/api/fitcheck", { photo, date, note, countWorn });
       setChecks((cur) => [c, ...cur]);
+      setFresh(c.id);
       setFile(null); setPreview(""); setNote(""); setDate(today());
       if (input.current) input.current.value = "";
     } catch (e) { setErr(e.message); }
@@ -147,7 +191,7 @@ export default function FitCheck({ items }) {
         )}
         {err && <p className="error">{err}</p>}
       </div>
-      {checks.map((c) => <CheckCard key={c.id} c={c} items={items} onChange={load} />)}
+      {checks.map((c) => <CheckCard key={c.id} c={c} items={items} onChange={load} startOpen={c.id === fresh} />)}
     </>
   );
 }
